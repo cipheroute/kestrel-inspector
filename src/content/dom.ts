@@ -42,7 +42,18 @@ async function copyText(text: string): Promise<boolean> {
     await navigator.clipboard.writeText(text);
     return true;
   } catch {
-    return false;
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+      document.body.append(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
   }
 }
 
@@ -134,4 +145,29 @@ function copyButton(getText: () => string, label: string): HTMLButtonElement {
     }
   });
   return btn;
+}
+
+function badge(text: string, tone: 'ok' | 'warn' | 'bad' | 'info' = 'info'): HTMLElement {
+  return h('span', { class: `badge ${tone}` }, text);
+}
+
+function sliderRow(
+  label: string,
+  value: number,
+  min: number,
+  max: number,
+  step: number,
+  unit: string,
+  onChange: (v: number) => void,
+): HTMLElement {
+  const valEl = h('b', null, `${value}${unit}`);
+  const inp = h('input', { type: 'range', min, max, step, value }) as HTMLInputElement;
+  inp.addEventListener('input', () => {
+    const v = Number(inp.value);
+    valEl.textContent = `${v}${unit}`;
+    onChange(v);
+  });
+  return h('div', { class: 'srow' },
+    h('div', { class: 'srow-hd' }, h('span', null, label), valEl),
+    inp);
 }

@@ -8,7 +8,7 @@ document.querySelectorAll('inspector-panel').forEach((el) => el.remove());
 loadSettings().then(() => {
   const panel = new Panel();
   // Dark mode remembered for this site applies as soon as the panel is opened here.
-  getSite().then((site) => { if (site.dark) bg({ type: 'dark', on: true }); }).catch(() => {});
+  getSite().then((site) => { if (site.dark) bg({ type: 'dark', on: true, opts: site.darkOpts }); }).catch(() => {});
   chrome.runtime.onMessage.addListener((msg) => {
     if (msg?.type === 'toggle') panel.toggle();
   });

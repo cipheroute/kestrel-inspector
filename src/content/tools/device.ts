@@ -41,22 +41,77 @@ function deviceName(d: DevicePreset): string {
   return d.state ? `${name} · ${d.state[currentLang === 'ru' ? 0 : 1]}` : name;
 }
 
+function buildVisionSvg(): SVGSVGElement {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('style', 'position:fixed;width:0;height:0;pointer-events:none');
+  svg.setAttribute('aria-hidden', 'true');
+  const defs = document.createElementNS(NS, 'defs');
+  const matrices: Record<string, string> = {
+    protanopia: '0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0',
+    deuteranopia: '0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0',
+    tritanopia: '0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0',
+    achromatopsia: '0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0.299 0.587 0.114 0 0  0 0 0 1 0',
+  };
+  for (const [id, vals] of Object.entries(matrices)) {
+    const f = document.createElementNS(NS, 'filter');
+    f.id = `kestrel-vis-${id}`;
+    const cm = document.createElementNS(NS, 'feColorMatrix');
+    cm.setAttribute('type', 'matrix');
+    cm.setAttribute('values', vals);
+    f.append(cm);
+    defs.append(f);
+  }
+  svg.append(defs);
+  return svg;
+}
+
 function mountDevice(ctx: ToolCtx): () => void {
   let device = DEVICES[1];
-  let rotated = false; // false = held the usual way for this device
+  let device2 = DEVICES[12]; // iPad mini
+  let dual = false;
+  type VisionMode = 'none' | 'protanopia' | 'deuteranopia' | 'tritanopia' | 'achromatopsia' | 'blur';
+  let vision: VisionMode = 'none';
+  let rotated = false;
   const orientBox = h('div', { class: 'orient' });
   const stage = ctx.addCapture();
   stage.className = 'stage';
-  const frame = h('iframe', { class: 'devframe', title: device.name, sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' });
-  const hinges = h('div', { class: 'hinges' });
-  // Phones have overlay scrollbars that take no width and show up only while scrolling.
-  // So the page's own scrollbar is hidden (that also keeps the width exact) and we draw a thin one.
-  const thumb = h('div', { class: 'vthumb' });
-  const vbar = h('div', { class: 'vbar' }, thumb);
-  const screen = h('div', { class: 'devscreen' }, frame, hinges, vbar);
+  const visSvg = buildVisionSvg();
+  stage.append(visSvg);
+
+  const makeSlot = (d: DevicePreset) => {
+    const frame = h('iframe', { class: 'devframe', title: d.name, sandbox: 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals' }) as HTMLIFrameElement;
+    const hinges = h('div', { class: 'hinges' });
+    const thumb = h('div', { class: 'vthumb' });
+    const vbar = h('div', { class: 'vbar' }, thumb);
+    const screen = h('div', { class: 'devscreen' }, frame, hinges, vbar);
+    const label = h('div', { class: 'devlabel' });
+    const blocked = h('div', { class: 'devblocked', style: 'display:none' },
+      h('b', null, tr('Сайт не разрешает показывать себя в рамке', 'This site does not allow itself to be framed')),
+      h('span', null, tr('Открой его в отдельном окне нужного размера — кнопка в окне инструмента.', 'Open it in a separate window of this size — the button is in the tool window.')));
+    const shell = h('div', { class: 'devshell' }, screen, blocked, label);
+    return { frame, hinges, thumb, vbar, screen, label, blocked, shell, scale: 1 };
+  };
+
+  const slot1 = makeSlot(device);
+  const slot2 = makeSlot(device2);
+  slot2.shell.style.display = 'none';
+  const pair = h('div', { class: 'devpair' }, slot1.shell, slot2.shell);
+  stage.append(pair);
+  stage.addEventListener('click', (e) => { if (e.target === stage || e.target === pair) ctx.close(); });
+
+  const frame = slot1.frame;
+  const screen = slot1.screen;
+  const hinges = slot1.hinges;
+  const thumb = slot1.thumb;
+  const vbar = slot1.vbar;
+  const label = slot1.label;
+  const blocked = slot1.blocked;
+  const shell = slot1.shell;
   let scale = 1;
   let hideTimer = 0;
   let hovered = false;
+  let syncingScroll = false;
 
   const scroller = (): Element | null => {
     try { return frame.contentDocument?.scrollingElement ?? null; } catch { return null; }
@@ -102,13 +157,6 @@ function mountDevice(ctx: ToolCtx): () => void {
   const endDrag = () => { drag = null; vbar.classList.remove('drag'); flashBar(); };
   thumb.addEventListener('pointerup', endDrag);
   thumb.addEventListener('pointercancel', endDrag);
-  const label = h('div', { class: 'devlabel' });
-  const blocked = h('div', { class: 'devblocked', style: 'display:none' },
-    h('b', null, tr('Сайт не разрешает показывать себя в рамке', 'This site does not allow itself to be framed')),
-    h('span', null, tr('Открой его в отдельном окне нужного размера — кнопка в окне инструмента.', 'Open it in a separate window of this size — the button is in the tool window.')));
-  const shell = h('div', { class: 'devshell' }, screen, blocked, label);
-  stage.append(shell);
-  stage.addEventListener('click', (e) => { if (e.target === stage) ctx.close(); });
 
   function size(): { w: number; h: number } {
     return rotated ? { w: device.h, h: device.w } : { w: device.w, h: device.h };
@@ -132,17 +180,44 @@ function mountDevice(ctx: ToolCtx): () => void {
     }
   }
 
+  function applyVision(): void {
+    const f = vision === 'none' ? '' : vision === 'blur' ? 'blur(2.5px)' : `url(#kestrel-vis-${vision})`;
+    slot1.frame.style.filter = f;
+    slot2.frame.style.filter = f;
+  }
+
   function layout(): void {
     const { w, h: hh } = size();
     const panelSpace = 56 + 360 + 12 * 4;
-    scale = Math.min(1, (window.innerWidth - panelSpace - 48) / w, (window.innerHeight - 96) / hh);
+    const availW = window.innerWidth - panelSpace - 48;
+    const availH = window.innerHeight - 96;
+    if (dual) {
+      const w2 = rotated ? device2.h : device2.w;
+      const h2 = rotated ? device2.w : device2.h;
+      const k = Math.min(1, (availW - 28) / (w + w2), availH / Math.max(hh, h2));
+      scale = k;
+      slot2.scale = k;
+      slot2.shell.style.display = '';
+      slot2.screen.style.width = `${w2}px`;
+      slot2.screen.style.height = `${h2}px`;
+      slot2.screen.style.transform = `scale(${k})`;
+      slot2.shell.style.width = `${w2 * k}px`;
+      slot2.shell.style.height = `${h2 * k}px`;
+      slot2.label.textContent = `${deviceName(device2)} · ${w2} × ${h2}`;
+      pair.style.marginRight = `${panelSpace}px`;
+      shell.style.marginRight = '0px';
+    } else {
+      slot2.shell.style.display = 'none';
+      scale = Math.min(1, availW / w, availH / hh);
+      pair.style.marginRight = '0px';
+      shell.style.marginRight = `${panelSpace}px`;
+    }
     setTimeout(updateBar, 400);
     screen.style.width = `${w}px`;
     screen.style.height = `${hh}px`;
     screen.style.transform = `scale(${scale})`;
     shell.style.width = `${w * scale}px`;
     shell.style.height = `${hh * scale}px`;
-    shell.style.marginRight = `${panelSpace}px`;
     label.textContent = `${deviceName(device)} · ${w} × ${hh}${scale < 1 ? ` · ${Math.round(scale * 100)}%` : ''}`;
     renderOrient();
     // Hinge lines split the screen into equal panels; rotating the device turns them sideways.
@@ -152,6 +227,7 @@ function mountDevice(ctx: ToolCtx): () => void {
       const pos = `${(i / (n + 1)) * 100}%`;
       hinges.append(h('div', { class: rotated ? 'hinge hz' : 'hinge vt', style: rotated ? `top:${pos}` : `left:${pos}` }));
     }
+    applyVision();
   }
 
   frame.addEventListener('load', () => {
@@ -164,12 +240,50 @@ function mountDevice(ctx: ToolCtx): () => void {
     try {
       const doc = frame.contentDocument!;
       for (const el of [doc.documentElement, doc.body]) el?.style.setProperty('scrollbar-width', 'none', 'important');
-      frame.contentWindow!.addEventListener('scroll', flashBar, { passive: true });
+      frame.contentWindow!.addEventListener('scroll', () => {
+        flashBar();
+        if (!dual || syncingScroll) return;
+        try {
+          const s1 = frame.contentDocument?.scrollingElement;
+          const s2 = slot2.frame.contentDocument?.scrollingElement;
+          if (!s1 || !s2) return;
+          const max1 = Math.max(1, s1.scrollHeight - s1.clientHeight);
+          const ratio = s1.scrollTop / max1;
+          syncingScroll = true;
+          s2.scrollTop = ratio * Math.max(0, s2.scrollHeight - s2.clientHeight);
+          requestAnimationFrame(() => { syncingScroll = false; });
+        } catch { syncingScroll = false; }
+      }, { passive: true });
       frame.contentWindow!.addEventListener('resize', updateBar);
     } catch { /* cross-origin after a redirect — leave the page's own scrollbar */ }
     updateBar();
   });
   frame.src = location.href;
+
+  slot2.frame.addEventListener('load', () => {
+    let ok = false;
+    try { ok = slot2.frame.contentWindow!.location.href !== 'about:blank'; } catch { ok = false; }
+    slot2.blocked.style.display = ok ? 'none' : 'flex';
+    if (!ok) return;
+    requestAnimationFrame(() => slot2.frame.classList.add('ready'));
+    try {
+      const doc = slot2.frame.contentDocument!;
+      for (const el of [doc.documentElement, doc.body]) el?.style.setProperty('scrollbar-width', 'none', 'important');
+      slot2.frame.contentWindow!.addEventListener('scroll', () => {
+        if (!dual || syncingScroll) return;
+        try {
+          const s1 = frame.contentDocument?.scrollingElement;
+          const s2 = slot2.frame.contentDocument?.scrollingElement;
+          if (!s1 || !s2) return;
+          const max2 = Math.max(1, s2.scrollHeight - s2.clientHeight);
+          const ratio = s2.scrollTop / max2;
+          syncingScroll = true;
+          s1.scrollTop = ratio * Math.max(0, s1.scrollHeight - s1.clientHeight);
+          requestAnimationFrame(() => { syncingScroll = false; });
+        } catch { syncingScroll = false; }
+      }, { passive: true });
+    } catch { /* ignore */ }
+  });
 
   const deviceList = h('div', { class: 'devlist' });
   function renderList(): void {
@@ -187,12 +301,52 @@ function mountDevice(ctx: ToolCtx): () => void {
   renderList();
   layout();
 
+  const visOpts: [VisionMode, string][] = [
+    ['none', tr('Обычное', 'Normal')],
+    ['protanopia', tr('Протан.', 'Protan.')],
+    ['deuteranopia', tr('Дейтер.', 'Deuter.')],
+    ['tritanopia', tr('Тритан.', 'Tritan.')],
+    ['achromatopsia', tr('Ч/Б', 'Mono')],
+    ['blur', tr('Размытие', 'Blur')],
+  ];
+
+  const visSeg = segmented<VisionMode>(visOpts, vision, (v) => { vision = v; applyVision(); });
+  visSeg.classList.add('grid3');
+
+  const qrUrlInp = h('input', { class: 'inp', type: 'text', value: location.href, spellcheck: 'false' }) as HTMLInputElement;
+  const qrWrap = h('div', { class: 'qrbox' });
+  let curQrCanvas: HTMLCanvasElement | null = null;
+  const drawQr = () => {
+    clear(qrWrap);
+    curQrCanvas = renderQrCanvas(qrUrlInp.value.trim() || location.href, 180);
+    if (curQrCanvas) qrWrap.append(curQrCanvas);
+    else qrWrap.append(h('span', { class: 'muted', style: 'color:#444' }, tr('URL слишком длинный для QR (>271 байт)', 'URL too long for QR (>271 bytes)')));
+  };
+  qrUrlInp.addEventListener('input', drawQr);
+  drawQr();
+
   ctx.body.append(
+    switchRow(tr('2 экрана рядом (синхр. скролл)', 'Side-by-side (sync scroll)'), dual, (on) => {
+      dual = on;
+      if (dual && slot2.frame.src !== location.href) slot2.frame.src = location.href;
+      layout();
+    }),
+    section(tr('Симулятор зрения (a11y)', 'Vision simulator (a11y)'), visSeg),
     section(tr('Устройство', 'Device'), deviceList),
     section(tr('Как держать', 'How it is held'), orientBox),
     h('div', { class: 'btnrow' },
-      button(tr('Перезагрузить', 'Reload'), () => { frame.classList.remove('ready'); frame.src = location.href; }, { icon: 'refresh' }),
+      button(tr('Перезагрузить', 'Reload'), () => {
+        frame.classList.remove('ready');
+        frame.src = location.href;
+        if (dual) { slot2.frame.classList.remove('ready'); slot2.frame.src = location.href; }
+      }, { icon: 'refresh' }),
       button(tr('В отдельном окне', 'Separate window'), () => { const s = size(); bg({ type: 'deviceWindow', url: location.href, w: s.w, h: s.h }); }, { icon: 'external' })),
+    section(tr('Открыть на телефоне (QR)', 'Open on phone (QR)'),
+      qrUrlInp,
+      qrWrap,
+      h('div', { class: 'btnrow' },
+        button(tr('Копировать URL', 'Copy URL'), () => { copyText(qrUrlInp.value.trim()); }, { icon: 'copy' }),
+        button(tr('Скачать QR', 'Save QR PNG'), () => { curQrCanvas?.toBlob((b) => b && downloadBlob(b, `qr-${location.hostname}.png`), 'image/png'); }, { icon: 'download' }))),
     h('p', { class: 'note', style: 'margin:0' }, tr(
       'Ширина экрана настоящая, поэтому адаптивная вёрстка срабатывает как на устройстве. Сам браузер остаётся компьютерным.',
       'The screen width is real, so responsive layouts behave like on the device. The browser itself stays a desktop one.')),
@@ -203,5 +357,10 @@ function mountDevice(ctx: ToolCtx): () => void {
 
   const onResize = () => layout();
   window.addEventListener('resize', onResize);
-  return () => { window.removeEventListener('resize', onResize); frame.src = 'about:blank'; };
+  return () => {
+    window.removeEventListener('resize', onResize);
+    frame.src = 'about:blank';
+    slot2.frame.src = 'about:blank';
+    visSvg.remove();
+  };
 }

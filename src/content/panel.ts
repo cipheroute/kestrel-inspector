@@ -26,6 +26,10 @@ class Panel {
   constructor() {
     this.host = document.createElement('inspector-panel');
     this.host.style.cssText = 'all:initial !important;position:fixed !important;inset:0 !important;z-index:2147483647 !important;pointer-events:none !important;display:block !important;';
+    this.host.setAttribute('data-lenis-prevent', '');
+    this.host.setAttribute('data-lenis-prevent-wheel', '');
+    this.host.setAttribute('data-lenis-prevent-touch', '');
+    this.host.setAttribute('data-scroll-prevent', '');
     const shadow = this.host.attachShadow({ mode: 'closed' });
     try {
       const sheet = new CSSStyleSheet();
@@ -39,6 +43,34 @@ class Panel {
     this.rail = h('div', { class: 'rail', role: 'toolbar', 'aria-label': 'Kestrel Inspector' });
     this.root.append(this.layer, this.rail);
     shadow.append(this.root);
+    const asEl = (t: EventTarget | null): Element | null =>
+      t instanceof Element ? t : (t instanceof Node ? t.parentElement : null);
+    const hasScrollable = (start: Element | null, bound: Element, dx: number, dy: number): boolean => {
+      let el = start;
+      while (el && el !== bound) {
+        const cs = getComputedStyle(el);
+        const canY = Math.abs(dy) >= Math.abs(dx) && (cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+        const canX = Math.abs(dx) > Math.abs(dy) && (cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 1;
+        if (canY || canX) return true;
+        el = el.parentElement;
+      }
+      return false;
+    };
+    this.root.addEventListener('wheel', (e: WheelEvent) => {
+      const t = asEl(e.target);
+      const surface = t?.closest('.win, .rail, .pal, .stage');
+      if (!surface) return;
+      e.stopPropagation();
+      if (!e.ctrlKey && !e.metaKey && !hasScrollable(t, surface, e.deltaX, e.deltaY)) {
+        e.preventDefault();
+      }
+    }, { passive: false });
+    const stopTouchLeak = (e: Event) => {
+      const t = asEl(e.target);
+      if (t?.closest('.win, .rail, .pal, .stage')) e.stopPropagation();
+    };
+    this.root.addEventListener('touchstart', stopTouchLeak, { passive: true });
+    this.root.addEventListener('touchmove', stopTouchLeak, { passive: true });
     // Start off-screen so the very first appearance slides in like every later one.
     this.rail.classList.add('hidden');
     document.documentElement.append(this.host);
@@ -296,6 +328,9 @@ class Panel {
     if (this.active === id) { this.closeTool(); return; }
     this.closeTool();
     this.closeSearch();
+    if (id === 'pipette') {
+      this.root.querySelectorAll('.capture.leaving, .stage.leaving').forEach((el) => el.remove());
+    }
     this.active = id;
     this.buildWindow();
     this.syncRail();
@@ -312,10 +347,10 @@ class Panel {
   closeTool(): void {
     const cleanup = this.cleanup;
     const leaving = [...this.captures, ...(this.win ? [this.win] : [])];
-    // The tool's drawings over the page (highlights, lines) go at once: a tool opened right after
-    // (e.g. the color picker taking a screenshot) must not see them.
-    Array.from(this.layer.children).forEach((el) => (el as HTMLElement).style.setProperty('display', 'none', 'important'));
+    // Run tool cleanup immediately so reopening the same or another tool cannot race with it.
     this.cleanup = null;
+    if (cleanup) { try { cleanup(); } catch (err) { console.warn('[inspector]', err); } }
+    clear(this.layer);
     this.captures = [];
     this.win = null;
     this.winBody = null;
@@ -323,7 +358,6 @@ class Panel {
     this.syncRail();
     leaving.forEach((el) => el.classList.add('leaving'));
     setTimeout(() => {
-      if (cleanup) { try { cleanup(); } catch (err) { console.warn('[inspector]', err); } }
       leaving.forEach((el) => el.remove());
     }, 220);
   }
@@ -367,7 +401,7 @@ class Panel {
     return {
       body,
       layer: this.layer,
-      isOwn: (target) => target === this.host,
+      isOwn: (target) => target === this.host || isPanelNode(target),
       addCapture: () => {
         const c = h('div', { class: 'capture' });
         this.root.insertBefore(c, this.rail);
@@ -435,6 +469,7 @@ class Panel {
       start = null;
       this.win.classList.remove('sizing');
       saveSettings();
+      this.winBody?.dispatchEvent(new Event('kestrel-move'));
     };
     grip.addEventListener('pointerup', end);
     grip.addEventListener('pointercancel', end);
@@ -479,6 +514,7 @@ class Panel {
       settings.winY = r.top;
       saveSettings();
       this.placeWindow();
+      this.winBody?.dispatchEvent(new Event('kestrel-move'));
       // Show or hide the dock button to match the new state.
       if (this.active) this.reopenKeepingPosition();
     };

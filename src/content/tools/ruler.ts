@@ -1,11 +1,10 @@
-// Ruler: drag from point to point. Hold Shift for a straight horizontal or vertical line.
-// Several measurements can stay on screen: "+" starts a new one, clicking a card picks which one to redraw.
+// Ruler: document-coordinate line measurements (survives scroll) + Hover-Redline element-to-element distances.
 
 const RULER_COLORS = ['#FF6B3D', '#3DA5FF', '#2ECC71', '#B066FF', '#F2B544', '#FF4D8D'];
 
 interface Measure {
   color: string;
-  x1: number; y1: number; x2: number; y2: number;
+  x1: number; y1: number; x2: number; y2: number; // stored in document coordinates
   drawn: boolean;
   g: SVGGElement;
   line: SVGLineElement;
@@ -21,13 +20,20 @@ function mountRuler(ctx: ToolCtx): () => void {
   svg.setAttribute('height', '100%');
   ctx.layer.append(svg);
 
+  let mode: 'lines' | 'redline' = 'lines';
   const measures: Measure[] = [];
   let active = -1;
   let dragging = false;
   let colorIndex = 0;
-  // Snapping to element edges. Edges are usually approached from outside (e.g. from the gap between
-  // two cards), so we look at elements under the cursor AND a ring of points around it, then pull
-  // each axis to the nearest edge within SNAP pixels. What it snapped to is shown with guide lines.
+
+  let redA: Element | null = null;
+  let redB: Element | null = null;
+  const redBoxA = makeHighlighter(ctx.layer, 'hl pinned');
+  const redBoxB = makeHighlighter(ctx.layer, 'hl');
+  const redG = document.createElementNS(SVG, 'g');
+  svg.append(redG);
+  const redTags: HTMLElement[] = [];
+
   const SNAP = 12;
   const snapBoxX = makeHighlighter(ctx.layer, 'hl soft');
   const snapBoxY = makeHighlighter(ctx.layer, 'hl soft');
@@ -40,36 +46,74 @@ function mountRuler(ctx: ToolCtx): () => void {
     guideX.style.display = guideY.style.display = 'none';
   }
 
-  function snapPoint(x: number, y: number): { x: number; y: number; ex: Element | null; ey: Element | null } {
+  function clearRedline(): void {
+    clear(redG);
+    redTags.splice(0).forEach((x) => x.remove());
+  }
+
+  function drawRedline(): void {
+    clearRedline();
+    if (mode !== 'redline' || !redA || !redB || redA === redB) return;
+    const a = redA.getBoundingClientRect();
+    const b = redB.getBoundingClientRect();
+    const addLine = (x1: number, y1: number, x2: number, y2: number, dist: number) => {
+      if (dist <= 0) return;
+      const l = document.createElementNS(SVG, 'line');
+      l.setAttribute('x1', String(x1)); l.setAttribute('y1', String(y1));
+      l.setAttribute('x2', String(x2)); l.setAttribute('y2', String(y2));
+      l.style.stroke = '#FF3D9A';
+      redG.append(l);
+      const tg = h('div', { class: 'mtag', style: `background:#FF3D9A;left:${(x1 + x2) / 2 + 4}px;top:${(y1 + y2) / 2 - 10}px` }, `${Math.round(dist)}px`);
+      ctx.layer.append(tg);
+      redTags.push(tg);
+    };
+    const midY = (a.top + a.bottom) / 2;
+    const midX = (a.left + a.right) / 2;
+    if (b.left > a.right) addLine(a.right, midY, b.left, midY, b.left - a.right);
+    else if (a.left > b.right) addLine(b.right, midY, a.left, midY, a.left - b.right);
+    if (b.top > a.bottom) addLine(midX, a.bottom, midX, b.top, b.top - a.bottom);
+    else if (a.top > b.bottom) addLine(midX, b.bottom, midX, a.top, a.top - b.bottom);
+    // Inside parent/nested gap
+    if (a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom) {
+      addLine(b.left, midY, a.left, midY, a.left - b.left);
+      addLine(a.right, midY, b.right, midY, b.right - a.right);
+      addLine(midX, b.top, midX, a.top, a.top - b.top);
+      addLine(midX, a.bottom, midX, b.bottom, b.bottom - a.bottom);
+    }
+  }
+
+  function snapPoint(vx: number, vy: number): { vx: number; vy: number; ex: Element | null; ey: Element | null } {
     const candidates = new Set<Element>();
-    const offsets = [[0, 0], [SNAP, 0], [-SNAP, 0], [0, SNAP], [0, -SNAP], [SNAP, SNAP], [-SNAP, -SNAP], [SNAP, -SNAP], [-SNAP, SNAP]];
+    const offsets = [[0, 0], [SNAP, 0], [-SNAP, 0], [0, SNAP], [0, -SNAP]];
     for (const [dx, dy] of offsets) {
-      for (const el of document.elementsFromPoint(x + dx, y + dy).slice(0, 8)) {
+      for (const el of deepElementsFromPoint(vx + dx, vy + dy).slice(0, 8)) {
         if (ctx.isOwn(el) || el === document.documentElement || el === document.body) continue;
         candidates.add(el);
       }
     }
-    let bx = { d: SNAP + 1, v: x, el: null as Element | null };
-    let by = { d: SNAP + 1, v: y, el: null as Element | null };
+    let bx = { d: SNAP + 1, v: vx, el: null as Element | null };
+    let by = { d: SNAP + 1, v: vy, el: null as Element | null };
     for (const el of candidates) {
       const r = el.getBoundingClientRect();
       if (r.width < 2 || r.height < 2) continue;
-      // An edge only counts near the element itself, not along its whole infinite line.
-      const nearV = y >= r.top - SNAP && y <= r.bottom + SNAP;
-      const nearH = x >= r.left - SNAP && x <= r.right + SNAP;
-      if (nearV) for (const ex of [r.left, r.right]) { const d = Math.abs(ex - x); if (d < bx.d) bx = { d, v: ex, el }; }
-      if (nearH) for (const ey of [r.top, r.bottom]) { const d = Math.abs(ey - y); if (d < by.d) by = { d, v: ey, el }; }
+      const nearV = vy >= r.top - SNAP && vy <= r.bottom + SNAP;
+      const nearH = vx >= r.left - SNAP && vx <= r.right + SNAP;
+      if (nearV) for (const ex of [r.left, r.right]) { const d = Math.abs(ex - vx); if (d < bx.d) bx = { d, v: ex, el }; }
+      if (nearH) for (const ey of [r.top, r.bottom]) { const d = Math.abs(ey - vy); if (d < by.d) by = { d, v: ey, el }; }
     }
-    return { x: Math.round(bx.v), y: Math.round(by.v), ex: bx.el, ey: by.el };
+    return { vx: Math.round(bx.v), vy: Math.round(by.v), ex: bx.el, ey: by.el };
   }
 
-  function at(e: PointerEvent): [number, number] {
-    if (!settings.rulerSnap) { hideSnap(); return [e.clientX, e.clientY]; }
+  function atDoc(e: PointerEvent): [number, number] {
+    if (!settings.rulerSnap) {
+      hideSnap();
+      return [Math.round(e.clientX + window.scrollX), Math.round(e.clientY + window.scrollY)];
+    }
     const p = snapPoint(e.clientX, e.clientY);
-    if (p.ex) { snapBoxX.show(p.ex); guideX.style.cssText = `display:block;left:${p.x}px`; } else { snapBoxX.hide(); guideX.style.display = 'none'; }
+    if (p.ex) { snapBoxX.show(p.ex); guideX.style.cssText = `display:block;left:${p.vx}px`; } else { snapBoxX.hide(); guideX.style.display = 'none'; }
     if (p.ey && p.ey !== p.ex) snapBoxY.show(p.ey); else snapBoxY.hide();
-    if (p.ey) guideY.style.cssText = `display:block;top:${p.y}px`; else guideY.style.display = 'none';
-    return [p.x, p.y];
+    if (p.ey) guideY.style.cssText = `display:block;top:${p.vy}px`; else guideY.style.display = 'none';
+    return [Math.round(p.vx + window.scrollX), Math.round(p.vy + window.scrollY)];
   }
 
   function addMeasure(): void {
@@ -99,17 +143,26 @@ function mountRuler(ctx: ToolCtx): () => void {
   }
 
   function draw(m: Measure): void {
+    const vx1 = m.x1 - window.scrollX, vy1 = m.y1 - window.scrollY;
+    const vx2 = m.x2 - window.scrollX, vy2 = m.y2 - window.scrollY;
     const [a, b] = Array.from(m.g.querySelectorAll('circle'));
-    m.line.setAttribute('x1', String(m.x1)); m.line.setAttribute('y1', String(m.y1));
-    m.line.setAttribute('x2', String(m.x2)); m.line.setAttribute('y2', String(m.y2));
-    a.setAttribute('cx', String(m.x1)); a.setAttribute('cy', String(m.y1));
-    b.setAttribute('cx', String(m.x2)); b.setAttribute('cy', String(m.y2));
-    m.g.style.display = m.drawn ? '' : 'none';
+    m.line.setAttribute('x1', String(vx1)); m.line.setAttribute('y1', String(vy1));
+    m.line.setAttribute('x2', String(vx2)); m.line.setAttribute('y2', String(vy2));
+    a.setAttribute('cx', String(vx1)); a.setAttribute('cy', String(vy1));
+    b.setAttribute('cx', String(vx2)); b.setAttribute('cy', String(vy2));
+    m.g.style.display = mode === 'lines' && m.drawn ? '' : 'none';
     const s = stats(m);
     m.tag.textContent = `${s.d} px · ${s.w} × ${s.h}`;
-    m.tag.style.display = m.drawn ? 'block' : 'none';
-    m.tag.style.left = `${(m.x1 + m.x2) / 2 + 10}px`;
-    m.tag.style.top = `${(m.y1 + m.y2) / 2 + 10}px`;
+    m.tag.style.display = mode === 'lines' && m.drawn ? 'block' : 'none';
+    m.tag.style.left = `${(vx1 + vx2) / 2 + 10}px`;
+    m.tag.style.top = `${(vy1 + vy2) / 2 + 10}px`;
+  }
+
+  function drawAll(): void {
+    for (const m of measures) draw(m);
+    if (redA) redBoxA.show(redA);
+    if (redB) redBoxB.show(redB);
+    drawRedline();
   }
 
   function remove(i: number): void {
@@ -123,6 +176,25 @@ function mountRuler(ctx: ToolCtx): () => void {
 
   function renderBody(): void {
     clear(ctx.body);
+    ctx.body.append(
+      segmented<'lines' | 'redline'>([['lines', tr('Линии', 'Lines')], ['redline', tr('Между блоками', 'Redline')]], mode, (v) => {
+        mode = v;
+        hideSnap();
+        redBoxA.hide(); redBoxB.hide(); clearRedline();
+        drawAll();
+        renderBody();
+      }),
+    );
+
+    if (mode === 'redline') {
+      ctx.body.append(
+        h('div', { class: 'kv' }, h('span', null, tr('Элемент A', 'Element A')), h('b', null, redA ? elementLabel(redA) : tr('кликни на странице', 'click on page'))),
+        h('div', { class: 'kv' }, h('span', null, tr('Элемент B', 'Element B')), h('b', null, redB ? elementLabel(redB) : tr('наведи курсор', 'hover element'))),
+        h('p', { class: 'note', style: 'margin:0' }, tr('Кликни по первому блоку, затем наведи на второй — покажет зазоры в px.', 'Click the first block, then hover another to see gaps in px.')),
+      );
+      return;
+    }
+
     const list = h('div', { class: 'mlist' });
     measures.forEach((m, i) => {
       const s = stats(m);
@@ -154,42 +226,77 @@ function mountRuler(ctx: ToolCtx): () => void {
         if (!on) hideSnap();
       }, tr('Концы линии цепляются за границы блоков на странице.', 'Line ends catch the borders of blocks on the page.')),
       list, h('div', { class: 'btnrow' }, add, clearAll),
-      h('p', { class: 'note', style: 'margin:0' }, tr('Shift — ровная линия. Нажми на замер, чтобы перерисовать его.', 'Shift — straight line. Click a measure to redraw it.')));
+      h('p', { class: 'note', style: 'margin:0' }, tr('Shift — ровная линия. Координаты привязаны к странице (не едут при скролле).', 'Shift — straight line. Coordinates stay pinned on scroll.')));
   }
 
   function point(e: PointerEvent, m: Measure): [number, number] {
-    let [x, y] = at(e);
+    let [x, y] = atDoc(e);
     if (e.shiftKey) {
       if (Math.abs(x - m.x1) > Math.abs(y - m.y1)) y = m.y1; else x = m.x1;
     }
     return [x, y];
   }
 
+  const pickRed = (e: PointerEvent): Element | null => {
+    cap.style.pointerEvents = 'none';
+    const el = deepElementFromPoint(e.clientX, e.clientY);
+    cap.style.pointerEvents = '';
+    return el && !ctx.isOwn(el) ? el : null;
+  };
+
   cap.addEventListener('pointerdown', (e) => {
+    if (mode === 'redline') {
+      const el = pickRed(e);
+      if (el) { redA = el; redBoxA.show(el); drawRedline(); renderBody(); }
+      return;
+    }
     const m = measures[active];
     if (!m) return;
-    const [x, y] = at(e);
+    const [x, y] = atDoc(e);
     m.x1 = m.x2 = x;
     m.y1 = m.y2 = y;
     m.drawn = true;
     dragging = true;
-    cap.setPointerCapture(e.pointerId);
+    try { cap.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     draw(m);
   });
-  cap.addEventListener('pointermove', (e) => {
+
+  const onMove = rafThrottle((e: PointerEvent) => {
+    if (mode === 'redline') {
+      const el = pickRed(e);
+      if (el) { redB = el; redBoxB.show(el); drawRedline(); }
+      return;
+    }
     const m = measures[active];
-    if (!dragging || !m) { at(e); return; }  // show what the start point would snap to
+    if (!dragging || !m) { atDoc(e); return; }
     [m.x2, m.y2] = point(e, m);
     draw(m);
   });
+
+  cap.addEventListener('pointermove', onMove);
   cap.addEventListener('pointerup', () => {
     if (!dragging) return;
     dragging = false;
     renderBody();
   });
 
+  const onScroll = () => drawAll();
+  window.addEventListener('scroll', onScroll, true);
+
   addMeasure();
   renderBody();
   cap.addEventListener('pointerleave', () => hideSnap());
-  return () => { svg.remove(); measures.forEach((m) => m.tag.remove()); snapBoxX.remove(); snapBoxY.remove(); guideX.remove(); guideY.remove(); };
+  return () => {
+    onMove.cancel();
+    window.removeEventListener('scroll', onScroll, true);
+    svg.remove();
+    measures.forEach((m) => m.tag.remove());
+    clearRedline();
+    redBoxA.remove();
+    redBoxB.remove();
+    snapBoxX.remove();
+    snapBoxY.remove();
+    guideX.remove();
+    guideY.remove();
+  };
 }

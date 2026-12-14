@@ -70,6 +70,15 @@ const TOOLS: ToolDef[] = [
   { id: 'json', icon: 'braces', group: 'data', mount: mountJson,
     name: { ru: 'JSON и кодировщик', en: 'JSON & Encoder' },
     desc: { ru: 'Форматирование JSON, Base64, URL, хэши.', en: 'Format JSON, Base64, URL, hashes.' } },
+  { id: 'tokens', icon: 'palette', group: 'inspect', mount: mountTokens,
+    name: { ru: 'Дизайн-система', en: 'Design System' },
+    desc: { ru: 'Собери палитру, типографику, скругления и тени сайта в CSS / Tailwind / JSON.', en: 'Extract site palette, typography, radii and shadows to CSS / Tailwind / JSON.' } },
+  { id: 'anim', icon: 'play', group: 'inspect', mount: mountAnim,
+    name: { ru: 'Анимации', en: 'Animations' },
+    desc: { ru: 'Слоу-мо 0.1×, пауза, список и кривые easing всех анимаций на странице.', en: 'Slow-mo 0.1×, pause, list and easing curves of all page animations.' } },
+  { id: 'mockup', icon: 'overlay', group: 'modify', mount: mountMockup,
+    name: { ru: 'Макет поверх', en: 'Mockup Overlay' },
+    desc: { ru: 'Наложи локальный скрин из Figma поверх сайта с прозрачностью и сравнением.', en: 'Overlay a local Figma PNG on the page with opacity and difference blend.' } },
 ];
 
 const TOOL_BY_ID = new Map(TOOLS.map((tool) => [tool.id, tool]));

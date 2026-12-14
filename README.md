@@ -9,7 +9,8 @@ https://github.com/user-attachments/assets/da815ce8-2c62-4107-93ab-8113064f2203
 
 Free toolkit for web developers and designers, in a panel on any page: CSS inspector, color picker,
 ruler, fonts, site stack, SEO & link preview, device view (phones, foldables, tablets), page editor,
-dark mode, custom CSS/JS, outlines & grids, screenshots, page images, cookies, JSON & encoder.
+dark mode, custom CSS/JS, outlines & grids, screenshots, page images, cookies, JSON & encoder,
+design system extractor, animation inspector, mockup overlay.
 
 - Works locally. No servers, no analytics, no tracking, no remote code.
 - Minimal permissions: `activeTab`, `scripting`, `storage`. Cookies, downloads and per-site access
