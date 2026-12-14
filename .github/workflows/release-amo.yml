@@ -1,0 +1,90 @@
+name: Release & Sign on AMO
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Git tag to build and sign (e.g. v0.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  sign-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install, build, and lint
+        run: |
+          npm ci
+          npm run build
+          npm run lint
+
+      - name: Package Chrome & AMO source ZIPs
+        id: pkg
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          VER=$(node -p "require('./manifest.json').version")
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
+          mkdir -p release
+          (cd dist/chrome && zip -r "../../release/kestrel-inspector-${VER}-chrome.zip" .)
+          git archive --format=zip --output="release/kestrel-inspector-${VER}-source.zip" HEAD -- \
+            src assets scripts manifest.json package.json package-lock.json tsconfig.json LICENSE.md THIRD_PARTY.md README.md
+          ls -lh release/
+
+      - name: Submit and sign on Mozilla AMO
+        id: sign
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          VER="${{ steps.pkg.outputs.ver }}"
+          set +e
+          npx web-ext sign \
+            --channel=listed \
+            --source-dir=dist/firefox \
+            --artifacts-dir=release \
+            --upload-source-code="release/kestrel-inspector-${VER}-source.zip" \
+            --approval-timeout=300000 \
+            --no-input 2>&1 | tee release/sign.log
+          RC=${PIPESTATUS[0]}
+          set -e
+          XPI=$(ls release/*.xpi 2>/dev/null | head -n 1 || true)
+          if [ -n "$XPI" ]; then
+            cp "$XPI" "release/kestrel-inspector-${VER}-firefox.xpi"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          elif grep -qiE "queued|review|approval|timeout|submitted" release/sign.log; then
+            echo "signed=pending" >> "$GITHUB_OUTPUT"
+          else
+            exit "$RC"
+          fi
+
+      - name: Upload artifacts to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.pkg.outputs.tag }}"
+          VER="${{ steps.pkg.outputs.ver }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" "release/kestrel-inspector-${VER}-chrome.zip" --clobber
+          if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
+            gh release upload "$TAG" "release/kestrel-inspector-${VER}-firefox.xpi" --clobber
+          fi
