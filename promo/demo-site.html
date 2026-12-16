@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PulseKit — Developer Observability &amp; UI Telemetry</title>
+  <style>
+    @font-face {
+      font-family: 'Unbounded';
+      src: url('/Unbounded.ttf') format('truetype');
+      font-weight: 200 900;
+      font-display: swap;
+    }
+
+    :root {
+      --bg: #0a0d14;
+      --surface: rgba(17, 22, 34, 0.78);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --indigo: #6366f1;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 18% 12%, rgba(99, 102, 241, 0.18), transparent 42%),
+        radial-gradient(circle at 82% 18%, rgba(56, 189, 248, 0.14), transparent 38%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .wrap {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px 32px 64px;
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 14px 20px;
+      background: rgba(15, 20, 31, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.32);
+      backdrop-filter: blur(12px);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: 'Unbounded', sans-serif;
+      font-weight: 700;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 22px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .nav-links a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .nav-badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: rgba(99, 102, 241, 0.16);
+      color: #c7d2fe;
+      border: 1px solid rgba(99, 102, 241, 0.32);
+    }
+
+    .hero {
+      padding: 56px 0 44px;
+      max-width: 720px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      margin-bottom: 20px;
+    }
+
+    h1 {
+      font-family: 'Unbounded', sans-serif;
+      font-weight: 700;
+      font-size: 46px;
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      margin-bottom: 18px;
+      color: #f8fafc;
+    }
+
+    .hero p {
+      font-size: 18px;
+      color: var(--muted);
+      margin-bottom: 28px;
+      max-width: 600px;
+    }
+
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    #hero-cta {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 13px 24px;
+      border-radius: 12px;
+      border: none;
+      background: #38bdf8;
+      color: #07111a;
+      font-weight: 700;
+      font-size: 15px;
+      cursor: pointer;
+      box-shadow: 0 10px 28px rgba(56, 189, 248, 0.28);
+    }
+
+    #hero-docs {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 13px 22px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.28);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .card.r-lg { border-radius: 24px; }
+    .card.r-sm { border-radius: 10px; }
+
+    .chip {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 13px;
+      font-weight: 700;
+      color: #07111a;
+    }
+
+    .card h3 {
+      font-family: 'Unbounded', sans-serif;
+      font-size: 16px;
+      font-weight: 600;
+      color: #f8fafc;
+    }
+
+    .card p {
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .metric {
+      margin-top: auto;
+      padding-top: 8px;
+      font-family: 'JetBrains Mono', 'Fira Code', monospace;
+      font-size: 12px;
+      color: #cbd5e1;
+    }
+
+    @media (max-width: 900px) {
+      .grid { grid-template-columns: repeat(2, 1fr); }
+      h1 { font-size: 36px; }
+    }
+
+    @media (max-width: 520px) {
+      .wrap { padding: 16px 16px 40px; }
+      .nav { padding: 10px 14px; gap: 12px; }
+      .nav-links { display: none; }
+      .hero { padding: 32px 0 28px; }
+      h1 { font-size: 28px; }
+      .hero p { font-size: 15px; }
+      .actions { flex-direction: column; align-items: stretch; }
+      .grid { grid-template-columns: 1fr; gap: 14px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="nav">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span>PulseKit</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#features">Inspector</a>
+        <a href="#tokens">Tokens</a>
+        <a href="#layouts">Layouts</a>
+        <a href="#devices">Devices</a>
+      </nav>
+      <span class="nav-badge">v2.4 · Local Engine</span>
+    </header>
+
+    <section class="hero">
+      <div class="pill">Zero telemetry · Real-time DOM &amp; CSS</div>
+      <h1>Build &amp; inspect at full speed</h1>
+      <p>Audit computed styles, sample exact pixel colors, extract design tokens, and verify responsive breakpoints directly inside any tab.</p>
+      <div class="actions">
+        <button id="hero-cta" type="button">Launch Inspector</button>
+        <button id="hero-docs" type="button">Read Architecture</button>
+      </div>
+    </section>
+
+    <section class="grid" id="features">
+      <article class="card">
+        <span class="chip" style="background:#6366f1;color:#fff">01</span>
+        <h3>Computed Box Model</h3>
+        <p>Inspect live margins, paddings, flexbox gaps, and font stacks with instant CSS and Tailwind export.</p>
+        <div class="metric">0.2ms DOM hover latency</div>
+      </article>
+      <article class="card r-lg">
+        <span class="chip" style="background:#22d3ee">02</span>
+        <h3>Pixel Loupe &amp; WCAG</h3>
+        <p>Sample sub-pixel colors on canvas and verify contrast ratios across light and dark surfaces.</p>
+        <div class="metric">HEX · RGB · HSL · OKLCH</div>
+      </article>
+      <article class="card r-sm">
+        <span class="chip" style="background:#34d399">03</span>
+        <h3>Smart Edge Ruler</h3>
+        <p>Snap automatically to element bounds to measure spacing, widths, and vertical rhythm.</p>
+        <div class="metric">1px snap accuracy</div>
+      </article>
+      <article class="card">
+        <span class="chip" style="background:#f472b6">04</span>
+        <h3>Design Token Extractor</h3>
+        <p>Collect semantic colors, typography scales, radii, and shadows into CSS Variables or W3C JSON.</p>
+        <div class="metric">CSS · Tailwind · JSON</div>
+      </article>
+      <article class="card r-lg">
+        <span class="chip" style="background:#f59e0b">05</span>
+        <h3>Flex &amp; Grid X-Ray</h3>
+        <p>Visualize flex directions, grid track lines, overflow offenders, and z-index stacking contexts.</p>
+        <div class="metric">6 layout overlays</div>
+      </article>
+      <article class="card r-sm">
+        <span class="chip" style="background:#a78bfa">06</span>
+        <h3>Foldable &amp; Mobile View</h3>
+        <p>Preview responsive layouts across phones, tablets, and multi-screen foldables side by side.</p>
+        <div class="metric">iPhone · TriFold · iPad</div>
+      </article>
+    </section>
+  </div>
+</body>
+</html>

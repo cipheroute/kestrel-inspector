@@ -2,6 +2,7 @@
 dist/
 release/
 promo/work/
+promo/work-v2/
 promo/out/
 .claude/
 *.zip
