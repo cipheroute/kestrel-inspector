@@ -50,7 +50,8 @@ This compiles `src/` with the TypeScript compiler (no bundler, no minifier) and 
 
 ## License
 
-PolyForm Noncommercial 1.0.0 with an additional permission — see `LICENSE.md`.
+PolyForm Shield 1.0.0 — free to use at home and at work; no competing products or re-uploads. See `LICENSE.md`.
 Third-party material — see `THIRD_PARTY.md`.
+Bug reports and feature ideas are welcome in Issues; external code PRs are not accepted.
 
 Author: cipheroute
