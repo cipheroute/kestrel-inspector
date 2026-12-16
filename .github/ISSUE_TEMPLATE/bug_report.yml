@@ -1,0 +1,56 @@
+name: Bug report
+description: Report a bug or broken tool in Kestrel Inspector
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Firefox
+        - Zen
+        - Chrome
+        - Edge
+        - Brave
+        - Opera
+        - Vivaldi
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Kestrel version
+      placeholder: "e.g. 0.2.0"
+    validations:
+      required: true
+
+  - type: input
+    id: tool
+    attributes:
+      label: Tool / tab
+      placeholder: "e.g. CSS Inspector, Color Picker, Device View, Ruler"
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: What happened & steps to reproduce
+      placeholder: |
+        1. Open Kestrel on ...
+        2. Click ...
+        3. Expected ... / Actually happened ...
+    validations:
+      required: true
+
+  - type: input
+    id: url
+    attributes:
+      label: Affected URL (optional)
+      placeholder: "https://example.com (if specific to a site)"
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots or console errors (optional)
+      description: Paste screenshots or any DevTools console output here.
