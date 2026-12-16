@@ -46,6 +46,19 @@ jobs:
           (cd dist/chrome && zip -r "../../release/kestrel-inspector-${VER}-chrome.zip" .)
           git archive --format=zip --output="release/kestrel-inspector-${VER}-source.zip" HEAD -- \
             src assets scripts manifest.json package.json package-lock.json tsconfig.json LICENSE.md THIRD_PARTY.md README.md
+          node -e '
+            const fs = require("fs");
+            const text = fs.readFileSync("LICENSE.md", "utf8");
+            const meta = {
+              version: {
+                custom_license: {
+                  name: { "en-US": "PolyForm Shield License 1.0.0" },
+                  text: { "en-US": text }
+                }
+              }
+            };
+            fs.writeFileSync("release/amo-metadata.json", JSON.stringify(meta, null, 2));
+          '
           ls -lh release/
 
       - name: Submit and sign on Mozilla AMO
@@ -60,6 +73,7 @@ jobs:
             --channel=listed \
             --source-dir=dist/firefox \
             --artifacts-dir=release \
+            --amo-metadata="release/amo-metadata.json" \
             --upload-source-code="release/kestrel-inspector-${VER}-source.zip" \
             --approval-timeout=300000 \
             --no-input 2>&1 | tee release/sign.log
